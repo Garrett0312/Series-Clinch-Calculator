@@ -32,6 +32,7 @@ th{font-size:12px;color:var(--mute);font-weight:600}
 tr.me td{background:var(--me)}
 .note{font-size:12px;color:var(--mute);margin-top:8px}
 p{margin:4px 0}
+.grid.names{grid-template-columns:repeat(auto-fill,minmax(240px,1fr))}.slot .nm{display:none;flex:2;min-width:0}.grid.names .slot .nm{display:block}.slot .pt{flex:1;min-width:0}.tog{flex-direction:row;align-items:center;gap:8px;min-width:0;flex:none;font-size:14px;color:var(--text);margin-top:10px}.tog input{width:auto}
 .wi{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:8px;margin:8px 0}.wi>div{display:flex;flex-direction:column;gap:4px;font-size:12px;color:var(--mute)}.wi label{flex-direction:row;align-items:center;gap:6px;min-width:0;flex:none}.wi input[type=checkbox]{width:auto}
 </style>
 </head>
@@ -46,6 +47,7 @@ p{margin:4px 0}
     <label>Next race # <input id="next" type="number" min="1" placeholder="e.g. 8" inputmode="numeric"></label>
     <label>Your place now<select id="place"></select></label>
   </div>
+  <label class="tog"><input type="checkbox" id="useNames"> Use driver names</label>
   <h2 style="margin-top:14px">Standings points</h2>
   <p class="sub" style="margin:0">Enter points in standings order (1st at top-left). Your row is highlighted.</p>
   <div class="grid" id="grid"></div>
@@ -68,8 +70,9 @@ placeSel.add(new Option('Select…',''));for(let i=1;i<=12;i++){placeSel.add(new
 placeSel.value='';
 function ord(n){return n+(n==1?'st':n==2?'nd':n==3?'rd':'th')}
 SAMPLE.forEach((v,i)=>{const d=document.createElement('div');d.className='slot';d.id='s'+i;
-d.innerHTML=`<b>${ord(i+1)}</b><input type="number" inputmode="numeric" min="0" id="p${i}" placeholder="pts">`;grid.appendChild(d)});
+d.innerHTML=`<b>${ord(i+1)}</b><input type="text" class="nm" id="n${i}" placeholder="Driver ${i+1}" maxlength="24"><input type="number" class="pt" inputmode="numeric" min="0" id="p${i}" placeholder="pts">`;grid.appendChild(d)});
 document.querySelectorAll('input,select').forEach(e=>e.addEventListener('input',calc));
+$('useNames').addEventListener('input',()=>grid.classList.toggle('names',$('useNames').checked));
 ['total','next'].forEach(id=>$(id).addEventListener('change',()=>{
   SAMPLE.forEach((_,i)=>$('p'+i).value='');
   calc();
@@ -154,7 +157,9 @@ function updateWI(){
   out.innerHTML=`${v}<p class="note">Your final total: ${meW===meB?meW:meW+'–'+meB} pts. Strongest rival: ${rbMax===rwMax?rwMax:rbMax+'–'+rwMax} pts.</p>`;
 }
 let pathPlan=[],scen={},scenKey='',curPlace=1;
-const nmOf=i=>i===curPlace-1?'You':'Driver '+(i+1);
+const esc=t=>t.replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const dName=i=>{const v=$('useNames').checked?$('n'+i).value.trim():'';return v?esc(v):'Driver '+(i+1)};
+const nmOf=i=>i===curPlace-1?'You':dName(i);
 function joinN(a){return a.length<3?a.join(' and '):a.slice(0,-1).join(', ')+' and '+a[a.length-1]}
 function minFin(cap,k,b){for(let j=0;j<12;j++)if(j!==k&&PTS[j]+b<=cap)return j;return -1}
 function renderPath(all,place,R,next){
@@ -294,7 +299,7 @@ function calc(){
   const rr=all.map((p,i)=>{
     if(i===place-1)return `<tr class="me"><td>${ord(i+1)} (you)</td><td>${p}</td><td>${floor} floor</td><td>—</td></tr>`;
     const mx=p+21*R,can=mx>=floor;
-    return `<tr><td>${ord(i+1)}</td><td>${p}</td><td>${mx}</td><td>${can?'<span class="warn">Can catch you</span>':'<span class="good">Can\'t catch you</span>'}</td></tr>`;
+    return `<tr><td>${ord(i+1)}${$('useNames').checked&&$('n'+i).value.trim()?' · '+dName(i):''}</td><td>${p}</td><td>${mx}</td><td>${can?'<span class="warn">Can catch you</span>':'<span class="good">Can\'t catch you</span>'}</td></tr>`;
   }).join('');
   rc.innerHTML=`<h2>Rival threat check</h2><div class="wrap"><table><tr><th>Place</th><th>Points</th><th>Max reachable</th><th>Status</th></tr>${rr}</table></div><p class="note">Compares each rival's best case against your guaranteed floor (finishing last every race).</p>`;
   renderWI(P,riv,R,next);
