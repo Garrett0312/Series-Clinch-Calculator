@@ -55,6 +55,8 @@ p{margin:4px 0}
 <div class="card" id="nextCard"></div>
 <div class="card" id="rivalCard"></div>
 <div class="card" id="wiCard"></div>
+<div class="card" id="pathCard"></div>
+<div class="card" id="scenCard"></div>
 <p class="note">Scoring: 20-16-14-12-10-8-6-5-4-3-2-1, +1 fastest lap (max 21/race, min 1/race). Ties are treated as <i>not</i> a win, since the tiebreaker is unknown. "Alive" assumes the best realistic case for you in later races (win + fastest lap) while rivals' points get spread as evenly as possible.</p>
 </main>
 <script>
@@ -151,6 +153,102 @@ function updateWI(){
   else v='<p class="verdict bad">You can\'t win with these results</p><p>Someone ends up ahead of you even in the best case.</p>';
   out.innerHTML=`${v}<p class="note">Your final total: ${meW===meB?meW:meW+'–'+meB} pts. Strongest rival: ${rbMax===rwMax?rwMax:rbMax+'–'+rwMax} pts.</p>`;
 }
+let pathPlan=[],scen={},scenKey='',curPlace=1;
+const nmOf=i=>i===curPlace-1?'You':'Driver '+(i+1);
+function joinN(a){return a.length<3?a.join(' and '):a.slice(0,-1).join(', ')+' and '+a[a.length-1]}
+function minFin(cap,k,b){for(let j=0;j<12;j++)if(j!==k&&PTS[j]+b<=cap)return j;return -1}
+function renderPath(all,place,R,next){
+  curPlace=place;const c=$('pathCard');c.style.display='';
+  while(pathPlan.length<R)pathPlan.push({k:0,fl:true});pathPlan.length=R;
+  let rows='<div class="wi">';
+  for(let i=0;i<R;i++){
+    const o=PTS.map((_,k)=>`<option value="${k}"${k===pathPlan[i].k?' selected':''}>${ord(k+1)}</option>`).join('');
+    rows+=`<div>Race ${next+i}<select data-pr="${i}">${o}</select><label><input type="checkbox" data-pf="${i}"${pathPlan[i].fl?' checked':''}> fastest lap</label></div>`;
+  }
+  rows+='</div>';
+  c.innerHTML=`<h2>What has to happen for you to win</h2><p class="sub" style="margin:0">Pick your finish in each remaining race. Rivals are named by their starting standings spot.</p>${rows}<div id="pathOut"></div>`;
+  c.querySelectorAll('[data-pr]').forEach(s=>s.addEventListener('change',()=>{pathPlan[+s.dataset.pr].k=+s.value;updatePath(all,place,R)}));
+  c.querySelectorAll('[data-pf]').forEach(s=>s.addEventListener('change',()=>{pathPlan[+s.dataset.pf].fl=s.checked;updatePath(all,place,R)}));
+  updatePath(all,place,R);
+}
+function updatePath(all,place,R){
+  const P=all[place-1];
+  const mine=P+pathPlan.reduce((a,x)=>a+PTS[x.k]+(x.fl?1:0),0);
+  const sumM=pathPlan.reduce((a,x)=>a+(x.k===0?16:20)+(x.fl?0:1),0);
+  const anyNoFl=pathPlan.some(x=>!x.fl);
+  const k=pathPlan[0].k,b=pathPlan[0].fl?0:1;
+  const groups=new Map(),dead=[],js=[];let free=0;
+  all.forEach((p,i)=>{
+    if(i===place-1)return;
+    const cap=mine-p-1;
+    if(sumM<=cap){free++;return}
+    let t;
+    if(R===1){
+      const j=cap<1?-1:minFin(cap,k,0);
+      if(j<0){dead.push(nmOf(i));return}
+      js.push(j);t=`finish ${ord(j+1)} or worse`;
+      if(b){const jf=minFin(cap,k,1);if(jf<0)t+=' and not take fastest lap';else if(jf!==j)t+=` (${ord(jf+1)} or worse if they take fastest lap)`}
+    }else{
+      if(cap<R){dead.push(nmOf(i));return}
+      const j=minFin(Math.floor(cap/R),-1,anyNoFl?1:0);
+      t=`score at most ${cap} pts across the ${R} races (about ${(cap/R).toFixed(1)} per race`+(j>0?`, e.g. ${ord(j+1)} or worse every race`:'')+')';
+    }
+    if(!groups.has(t))groups.set(t,[]);groups.get(t).push(nmOf(i));
+  });
+  let bad=false;
+  if(R===1){const sl=[];for(let j=11;j>=0;j--)if(j!==k)sl.push(j);js.sort((a,b)=>b-a);js.forEach((j,t)=>{if(sl[t]<j)bad=true})}
+  let h=`<p class="note">With this plan you'd finish on <b>${mine}</b> pts.</p>`;
+  if(dead.length)h+=`<p class="verdict bad">Not enough</p><p>${joinN(dead)} would still finish ahead of you even scoring the bare minimum. You'd need better results.</p>`;
+  else if(bad)h+=`<p class="verdict bad">Not possible</p><p>The rivals who need to finish low can't all do it, since only one driver can take each position. Try a better finish for yourself.</p>`;
+  else{
+    if(!groups.size)h+=`<p class="verdict good">🏆 Locked up</p><p>With this plan nobody can catch you.</p>`;
+    else{h+=`<p class="verdict warn">You also need</p>`;groups.forEach((n,t)=>h+=`<p><b>${joinN(n)}</b> would need to ${t}.</p>`)}
+    if(free)h+=`<p class="note">${free} other driver${free>1?'s':''} can't catch you with this plan no matter what.</p>`;
+  }
+  $('pathOut').innerHTML=h;
+}
+function renderScen(all,place,R,next){
+  curPlace=place;const c=$('scenCard');c.style.display='';
+  if(R>12){c.innerHTML='<h2>Race-by-race scenario</h2><p class="note">Available when 12 or fewer races remain.</p>';return}
+  const po='<option value="">—</option>'+PTS.map((_,k)=>`<option value="${k}">${ord(k+1)}</option>`).join('');
+  const fo='<option value="">None / unknown</option>'+all.map((_,i)=>`<option value="${i}">${nmOf(i)}</option>`).join('');
+  let h=`<h2>Race-by-race scenario</h2><p class="sub" style="margin:0">Set where each driver finishes in each remaining race. Blank counts as 0 pts.</p>`;
+  for(let r=0;r<R;r++){
+    h+=`<details${r===0?' open':''} style="margin:8px 0"><summary><b>Race ${next+r}</b> <span id="sw${r}" class="note"></span></summary><div class="wi">`;
+    all.forEach((_,i)=>{h+=`<div>${nmOf(i)}<select data-sr="${r}" data-sd="${i}">${po}</select></div>`});
+    h+=`</div><label style="max-width:260px">Fastest lap<select data-sf="${r}">${fo}</select></label></details>`;
+  }
+  c.innerHTML=h+'<div id="scenOut"></div>';
+  c.querySelectorAll('select').forEach(s=>{
+    const key=s.dataset.sr!==undefined?'p'+s.dataset.sr+'_'+s.dataset.sd:'f'+s.dataset.sf;
+    if(scen[key]!==undefined)s.value=scen[key];
+    s.addEventListener('change',()=>{scen[key]=s.value;updateScen(all,place,R)});
+  });
+  updateScen(all,place,R);
+}
+function updateScen(all,place,R){
+  const sels=[...document.querySelectorAll('#scenCard select[data-sr]')];
+  for(let r=0;r<R;r++){
+    const grp=sels.filter(s=>+s.dataset.sr===r);
+    const taken=new Set(grp.map(s=>s.value).filter(v=>v!==''));
+    grp.forEach(s=>{const cur=s.value;let o='<option value="">—</option>';
+      PTS.forEach((_,k)=>{if(!taken.has(String(k))||String(k)===cur)o+=`<option value="${k}">${ord(k+1)}</option>`});
+      s.innerHTML=o;s.value=cur});
+  }
+  const gain=all.map(()=>0);let complete=true;
+  for(let r=0;r<R;r++){
+    const seen={};let set=0,dup=false;
+    all.forEach((_,i)=>{const v=scen['p'+r+'_'+i];if(v===undefined||v==='')return;set++;if(seen[v])dup=true;seen[v]=1;gain[i]+=PTS[+v]});
+    const f=scen['f'+r];if(f!==undefined&&f!=='')gain[+f]+=1;
+    if(set<12||dup)complete=false;
+    const w=$('sw'+r);if(w)w.textContent=dup?'⚠ duplicate position':`(${set}/12 set)`;
+  }
+  const rows=all.map((p,i)=>({i,p,g:gain[i],t:p+gain[i]})).sort((a,b)=>b.t-a.t);
+  const me=rows.findIndex(o=>o.i===place-1);
+  const tie=rows.filter(o=>o.t===rows[me].t).length>1;
+  const body=rows.map((o,n)=>`<tr${o.i===place-1?' class="me"':''}><td>${n+1}</td><td>${nmOf(o.i)}</td><td>${o.p}</td><td>+${o.g}</td><td><b>${o.t}</b></td></tr>`).join('');
+  $('scenOut').innerHTML=`<p class="verdict ${me===0&&!tie?'good':me===0?'warn':'bad'}">${complete?'Final':'Projected'}: you'd be ${ord(me+1)}${tie?' (tied on points)':''}</p><div class="wrap"><table><tr><th>Pos</th><th>Driver</th><th>Now</th><th>Gained</th><th>Total</th></tr>${body}</table></div>${complete?'':'<p class="note">Not every race is fully filled in, so this is a partial projection.</p>'}`;
+}
 function calc(){
   const total=+$('total').value,next=+$('next').value,place=+placeSel.value;
   document.querySelectorAll('.slot').forEach((s,i)=>s.classList.toggle('me',i===place-1));
@@ -159,11 +257,11 @@ function calc(){
   const R=total-next+1;
   const res=$('result'),nc=$('nextCard'),rc=$('rivalCard');
   nc.style.display=rc.style.display='';
-  if(!(total>=1)||!(next>=1)||!(place>=1)||!SAMPLE.every((_,i)=>$('p'+i).value!=='')){res.innerHTML='<p>Fill in the series length, next race #, your place, and all 12 point totals to see results.</p>';nc.style.display=rc.style.display=$('wiCard').style.display='none';return}
+  if(!(total>=1)||!(next>=1)||!(place>=1)||!SAMPLE.every((_,i)=>$('p'+i).value!=='')){res.innerHTML='<p>Fill in the series length, next race #, your place, and all 12 point totals to see results.</p>';nc.style.display=rc.style.display=$('wiCard').style.display=$('pathCard').style.display=$('scenCard').style.display='none';return}
   if(R<=0){
     const win=P>Math.max(...riv);
     res.innerHTML=`<p class="verdict ${win?'good':'bad'}">${win?'🏆 Series complete — you won':'Series complete'}</p>`;
-    nc.style.display=rc.style.display=$('wiCard').style.display='none';return;
+    nc.style.display=rc.style.display=$('wiCard').style.display=$('pathCard').style.display=$('scenCard').style.display='none';return;
   }
   const floor=P+R;
   const threats=riv.map(p=>p+21*R).filter(m=>m>=floor).length;
@@ -200,6 +298,8 @@ function calc(){
   }).join('');
   rc.innerHTML=`<h2>Rival threat check</h2><div class="wrap"><table><tr><th>Place</th><th>Points</th><th>Max reachable</th><th>Status</th></tr>${rr}</table></div><p class="note">Compares each rival's best case against your guaranteed floor (finishing last every race).</p>`;
   renderWI(P,riv,R,next);
+  if(clinched||!alive){$('pathCard').style.display=$('scenCard').style.display='none'}
+  else{const sk=total+'-'+next+'-'+place;if(sk!==scenKey){scen={};pathPlan=[];scenKey=sk}renderPath(all,place,R,next);renderScen(all,place,R,next)}
 }
 calc();
 </script>
